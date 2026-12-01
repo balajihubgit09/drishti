@@ -5,7 +5,8 @@ description = "Agentic AI-powered disaster assessment and response from satellit
 requires-python = ">=3.12"
 # Mirrors requirements.txt so hosts that install from pyproject (e.g. Vercel) get the same pins.
 dependencies = [
-    "fastapi==0.115.14",
+    "fastapi==0.162.7",
+    "starlette==1.10.0",
     "pydantic==2.13.5",
     "uvicorn==0.54.0",
 ]

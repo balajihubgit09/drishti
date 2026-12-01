@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import math
+from collections import defaultdict
 from typing import Any
 
 from app.agents.base import Agent, MissionState
-from app.geo import LatLon, centroid, haversine_m
+from app.geo import LatLon, centroid, haversine_m, to_local_ne
 
 CLUSTER_LINK_M = 80.0
 ATTACH_RADIUS_M = 150.0
 POPULATION_RADIUS_M = 150.0
+# Upper bound on incidents that define zones. Real sorties produce tens to hundreds; the cap keeps a
+# hostile upload (tens of thousands of distinct "stranded people") from pinning the CPU. Deepest water first.
+MAX_ZONE_SEEDS = 2_000
+# Grid cells are slightly larger than the search radius so tangent-plane distortion can never hide a neighbour.
+_GRID_MARGIN = 1.05
 
 # (weight, normaliser, human description). Weights sum to 1.0.
 FACTORS: dict[str, tuple[float, float, str]] = {
@@ -26,8 +33,27 @@ def priority_label(score: float) -> str:
     return next(label for threshold, label in PRIORITY_LEVELS if score >= threshold)
 
 
+def _grid(points: list[LatLon], cell_m: float) -> tuple[dict[tuple[int, int], list[int]], list[tuple[int, int]]]:
+    """Bucket points into square cells of ``cell_m`` metres on a local tangent plane."""
+    origin = points[0]
+    cells: dict[tuple[int, int], list[int]] = defaultdict(list)
+    keys = []
+    for i, p in enumerate(points):
+        n, e = to_local_ne(origin, p)
+        key = (math.floor(n / cell_m), math.floor(e / cell_m))
+        cells[key].append(i)
+        keys.append(key)
+    return cells, keys
+
+
 def _cluster(points: list[LatLon], link_m: float) -> list[list[int]]:
-    """Single-linkage clustering with union-find (n is small: tens to hundreds)."""
+    """Single-linkage clustering with union-find.
+
+    Points are bucketed into a spatial grid so only neighbouring cells are compared: the result is
+    identical to comparing every pair, without the O(n²) cost on large inputs.
+    """
+    if not points:
+        return []
     parent = list(range(len(points)))
 
     def find(i: int) -> int:
@@ -36,10 +62,13 @@ def _cluster(points: list[LatLon], link_m: float) -> list[list[int]]:
             i = parent[i]
         return i
 
-    for i in range(len(points)):
-        for j in range(i + 1, len(points)):
-            if haversine_m(points[i], points[j]) <= link_m:
-                parent[find(i)] = find(j)
+    cells, keys = _grid(points, link_m * _GRID_MARGIN)
+    for i, (ci, cj) in enumerate(keys):
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                for j in cells.get((ci + di, cj + dj), ()):
+                    if j > i and haversine_m(points[i], points[j]) <= link_m:
+                        parent[find(i)] = find(j)
     groups: dict[int, list[int]] = {}
     for i in range(len(points)):
         groups.setdefault(find(i), []).append(i)
@@ -68,14 +97,32 @@ class PrioritizationAgent(Agent):
         if not seeds:
             self.log(state, "rank", "No life-safety incidents requiring a response zone were identified.")
             return
+        if len(seeds) > MAX_ZONE_SEEDS:
+            seeds.sort(key=lambda i: i["depth"], reverse=True)
+            state.warnings.append(
+                f"{len(seeds)} life-safety incidents exceed the planning limit of {MAX_ZONE_SEEDS}: response zones "
+                "were built from the deepest-water incidents only. Damage counts still include every object."
+            )
+            seeds = seeds[:MAX_ZONE_SEEDS]
 
         clusters = [[seeds[k] for k in members] for members in _cluster([i["loc"] for i in seeds], CLUSTER_LINK_M)]
         centers = [centroid([i["loc"] for i in items]) for items in clusters]
+        # Attach each secondary impact to the nearest zone centre within ATTACH_RADIUS_M (grid lookup, not all pairs).
+        cell_m = ATTACH_RADIUS_M * _GRID_MARGIN
+        center_cells, _ = _grid(centers, cell_m)
         for item in attached:
-            dists = [haversine_m(item["loc"], c) for c in centers]
-            best = min(range(len(centers)), key=dists.__getitem__)
-            if dists[best] <= ATTACH_RADIUS_M:
-                clusters[best].append(item)
+            n, e = to_local_ne(centers[0], item["loc"])  # _grid uses its first point as the origin
+            ci, cj = math.floor(n / cell_m), math.floor(e / cell_m)
+            candidates = [
+                (haversine_m(item["loc"], centers[c]), c)
+                for di in (-1, 0, 1)
+                for dj in (-1, 0, 1)
+                for c in center_cells.get((ci + di, cj + dj), ())
+            ]
+            if candidates:
+                dist, best = min(candidates)
+                if dist <= ATTACH_RADIUS_M:
+                    clusters[best].append(item)
 
         zones = []
         for items, center in zip(clusters, centers, strict=True):

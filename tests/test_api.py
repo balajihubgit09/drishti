@@ -121,6 +121,15 @@ def test_rejects_invalid_input(client):
     assert client.post("/api/missions/analyze", json=mission(frames=[bad_cls])).status_code == 422
 
 
+def test_rejects_too_many_detections_per_mission(client):
+    """A mission within the body limit but over the whole-mission detection cap is refused before any work."""
+    dets = [{"cls": "person", "confidence": 0.9, "bbox": [10 + i, 10, 12 + i, 14]} for i in range(300)]
+    frames = [{**BASE_FRAME, "frame_id": i, "detections": dets} for i in range(67)]  # 20,100 detections
+    r = client.post("/api/missions/analyze", json=mission(frames=frames))
+    assert r.status_code == 422
+    assert "limit is 20000" in r.text
+
+
 def test_rejects_oversized_body(client):
     big = json.dumps(mission(padding="x" * (6 * 1024 * 1024)))
     r = client.post("/api/missions/analyze", content=big, headers={"Content-Type": "application/json"})

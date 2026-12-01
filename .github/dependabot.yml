@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # Python dependencies (requirements*.txt). Security updates are raised as soon as an advisory lands.
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

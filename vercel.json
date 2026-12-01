@@ -5,7 +5,7 @@
   "functions": {
     "app/main.py": {
       "includeFiles": "static/**",
-      "maxDuration": 30
+      "maxDuration": 10
     }
   }
 }

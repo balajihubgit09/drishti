@@ -1,11 +1,12 @@
 from datetime import UTC, datetime
 
 from app.accuracy import error_stats, histogram
+from app.agents import prioritization
 from app.agents.base import GeoDetection
 from app.agents.damage import classify_building, classify_object
 from app.agents.georeferencing import fuse_detections
 from app.agents.logistics import RoadNetwork, dijkstra, resource_needs
-from app.agents.prioritization import FACTORS, priority_label
+from app.agents.prioritization import CLUSTER_LINK_M, FACTORS, _cluster, priority_label
 from app.geo import haversine_m, offset_latlon
 from app.pipeline import run_mission, serialise
 from app.schemas import Frame, MissionInput
@@ -67,6 +68,44 @@ def test_priority_weights_sum_to_one_and_labels():
     assert priority_label(0.45) == "High"
     assert priority_label(0.25) == "Medium"
     assert priority_label(0.0) == "Low"
+
+
+def test_grid_clustering_matches_all_pairs():
+    """The spatial-grid clustering must give exactly the partition that comparing every pair gives."""
+    import random
+
+    rng = random.Random(7)  # noqa: S311 - seeded test data, not security
+    points = [offset_latlon(ORIGIN, rng.uniform(-600, 600), rng.uniform(-600, 600)) for _ in range(400)]
+
+    parent = list(range(len(points)))
+
+    def find(i):
+        while parent[i] != i:
+            i = parent[i]
+        return i
+
+    for i in range(len(points)):
+        for j in range(i + 1, len(points)):
+            if haversine_m(points[i], points[j]) <= CLUSTER_LINK_M:
+                parent[find(i)] = find(j)
+    expected = {frozenset(i for i in range(len(points)) if find(i) == r) for r in {find(i) for i in range(len(points))}}
+
+    assert {frozenset(c) for c in _cluster(points, CLUSTER_LINK_M)} == expected
+    assert _cluster([], CLUSTER_LINK_M) == []
+
+
+def test_zone_seed_cap_bounds_work_and_warns(monkeypatch, mission, ctx):
+    monkeypatch.setattr(prioritization, "MAX_ZONE_SEEDS", 5)
+    state = run_mission(mission, ctx, use_llm=False)
+    assert any("planning limit of 5" in w for w in state.warnings)
+    assert state.zones
+    seeds_in_zones = sum(
+        z["counts"]["stranded_people"] + z["counts"]["severe_buildings"] + z["counts"]["missing_buildings"]
+        for z in state.zones
+    )
+    assert seeds_in_zones == 5
+    # Damage counts are not capped: they still cover every fused object.
+    assert state.damage["people"]["stranded"] > 5
 
 
 # --- Logistics ----------------------------------------------------------------

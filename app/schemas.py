@@ -22,6 +22,8 @@ SafeId = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9
 
 MAX_FRAMES = 5_000
 MAX_DETECTIONS_PER_FRAME = 300
+# Whole-mission cap: bounds the work one request can trigger (the demo sortie has 266).
+MAX_TOTAL_DETECTIONS = 20_000
 MAX_GROUND_TRUTH = 10_000
 
 
@@ -119,6 +121,13 @@ class MissionInput(StrictModel):
     min_confidence: float = Field(0.35, ge=0.0, le=1.0)
     frames: list[Frame] = Field(min_length=1, max_length=MAX_FRAMES)
     ground_truth: list[GroundTruthObject] = Field(default_factory=list, max_length=MAX_GROUND_TRUTH)
+
+    @model_validator(mode="after")
+    def _bounded_detections(self) -> MissionInput:
+        total = sum(len(frame.detections) for frame in self.frames)
+        if total > MAX_TOTAL_DETECTIONS:
+            raise ValueError(f"mission has {total} detections; the limit is {MAX_TOTAL_DETECTIONS}")
+        return self
 
     @model_validator(mode="after")
     def _altitude_above_ground(self) -> MissionInput:
