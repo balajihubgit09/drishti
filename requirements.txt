@@ -1,0 +1,4 @@
+# Runtime dependencies (kept minimal: no numpy/ML stack needed server-side)
+fastapi==0.115.14
+pydantic==2.13.5
+uvicorn==0.54.0

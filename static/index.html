@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Drishti: agentic AI disaster assessment and response from satellite and NavIC-positioned UAV data — detection, georeferencing, damage analysis and explainable response plans on an open-source map.">
+  <meta name="theme-color" content="#0b2545">
+  <title>Drishti — Agentic Disaster Assessment &amp; Response</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%230b2545'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23f4b400'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
+  <link rel="stylesheet" href="/css/styles.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="brand">
+      <svg aria-hidden="true" focusable="false" width="36" height="36" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="none" stroke="#f4b400" stroke-width="2.5"/><circle cx="16" cy="16" r="6" fill="#f4b400"/></svg>
+      <div>
+        <h1>Drishti</h1>
+        <p class="tagline">Agentic AI disaster assessment &amp; response — satellite + NavIC-positioned UAV</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button type="button" id="run-demo" class="btn btn-primary">Run demo mission</button>
+      <label class="btn btn-secondary file-btn" for="mission-file">
+        Analyse mission JSON
+        <input type="file" id="mission-file" accept="application/json,.json" class="visually-hidden-input">
+      </label>
+      <a class="btn btn-link" href="/api/demo/mission" download>Sample input format</a>
+      <a class="btn btn-link" href="/api/demo/navic.nmea" download>Demo NavIC log</a>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <p id="status" class="status" role="status" aria-live="polite">Loading the demo flood mission…</p>
+
+    <section aria-labelledby="mission-heading" class="mission-bar">
+      <h2 id="mission-heading" class="visually-hidden">Mission</h2>
+      <p><strong>Mission:</strong> <span id="mission-id">—</span> · <strong>Area:</strong> <span id="mission-area">—</span> · <strong>UAV positioning:</strong> <span id="mission-positioning">NavIC</span></p>
+    </section>
+
+    <section aria-labelledby="kpi-heading">
+      <h2 id="kpi-heading" class="visually-hidden">Key figures</h2>
+      <ul class="kpis" id="kpis"></ul>
+    </section>
+
+    <div class="grid-main">
+      <section class="card map-card" aria-labelledby="map-heading">
+        <div class="card-head">
+          <h2 id="map-heading">Situation map <span class="badge badge-muted">OpenStreetMap · Leaflet</span></h2>
+          <fieldset class="layer-toggles" id="layer-toggles">
+            <legend class="visually-hidden">Map layers</legend>
+          </fieldset>
+        </div>
+        <div id="map" class="map" role="region" aria-label="Interactive situation map. All map information is also listed in the response plan and detection tables." aria-describedby="map-help"></div>
+        <p id="map-help" class="hint">Use the arrow keys to pan and + / − to zoom when the map is focused. Select “Show on map” on any recommendation to jump to it.</p>
+      </section>
+
+      <section class="card plan-card" aria-labelledby="plan-heading">
+        <h2 id="plan-heading">Response plan</h2>
+        <p class="hint">Ranked by the Prioritization agent; units assigned by the Logistics agent. Each item explains why.</p>
+        <ol id="recommendations" class="recommendations"></ol>
+      </section>
+    </div>
+
+    <section class="card" aria-labelledby="sitrep-heading">
+      <h2 id="sitrep-heading">Situation report <span id="sitrep-source" class="badge badge-muted"></span></h2>
+      <p id="narrative" class="narrative"></p>
+      <h3>Area advisories</h3>
+      <ul id="advisories" class="advisories"></ul>
+      <h3>NavIC broadcast alerts</h3>
+      <p class="hint">Short ASCII alerts for critical and high zones, drafted for satellite broadcast to NavIC messaging receivers. They still reach people when cellular / GPRS networks are down.</p>
+      <ul id="navic-alerts" class="alerts"></ul>
+    </section>
+
+    <section class="card" aria-labelledby="details-heading">
+      <h2 id="details-heading" class="visually-hidden">Analysis details</h2>
+      <div class="tabs" role="tablist" aria-label="Analysis details">
+        <button role="tab" type="button" id="tab-agents" aria-controls="panel-agents" aria-selected="true">Agent reasoning</button>
+        <button role="tab" type="button" id="tab-detections" aria-controls="panel-detections" aria-selected="false" tabindex="-1">Detections</button>
+        <button role="tab" type="button" id="tab-damage" aria-controls="panel-damage" aria-selected="false" tabindex="-1">Damage</button>
+        <button role="tab" type="button" id="tab-accuracy" aria-controls="panel-accuracy" aria-selected="false" tabindex="-1">Georeferencing accuracy</button>
+        <button role="tab" type="button" id="tab-replay" aria-controls="panel-replay" aria-selected="false" tabindex="-1">Annotated mission replay</button>
+        <button role="tab" type="button" id="tab-video" aria-controls="panel-video" aria-selected="false" tabindex="-1">Onboard video analytics</button>
+      </div>
+
+      <div role="tabpanel" id="panel-agents" aria-labelledby="tab-agents" tabindex="0">
+        <h3>Agent pipeline</h3>
+        <ol id="agents" class="agents"></ol>
+        <h3>Reasoning trace</h3>
+        <ol id="trace" class="trace"></ol>
+      </div>
+
+      <div role="tabpanel" id="panel-detections" aria-labelledby="tab-detections" tabindex="0" hidden>
+        <div class="toolbar">
+          <label for="class-filter">Filter by class</label>
+          <select id="class-filter">
+            <option value="">All classes</option>
+            <option value="person">Person</option>
+            <option value="vehicle">Vehicle</option>
+            <option value="building">Building</option>
+            <option value="boat">Boat</option>
+          </select>
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-secondary" id="export-geojson">Export GeoJSON</button>
+          <button type="button" class="btn btn-secondary" id="export-csv">Export CSV</button>
+        </div>
+        <p class="hint" id="detections-summary"></p>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="det-caption">
+          <table>
+            <caption id="det-caption">Fused, georeferenced objects (exports contain every per-frame detection record)</caption>
+            <thead><tr><th scope="col">ID</th><th scope="col">Class</th><th scope="col">Status</th><th scope="col">Latitude</th><th scope="col">Longitude</th><th scope="col">Water depth (m)</th><th scope="col">Confidence</th><th scope="col">Views</th><th scope="col">First seen (UTC)</th></tr></thead>
+            <tbody id="tracks-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div role="tabpanel" id="panel-damage" aria-labelledby="tab-damage" tabindex="0" hidden>
+        <div id="damage" class="damage-grid"></div>
+      </div>
+
+      <div role="tabpanel" id="panel-accuracy" aria-labelledby="tab-accuracy" tabindex="0" hidden>
+        <div id="accuracy"></div>
+      </div>
+
+      <div role="tabpanel" id="panel-replay" aria-labelledby="tab-replay" tabindex="0" hidden>
+        <p class="hint">Frame-by-frame view of the onboard detections with the UAV position and camera footprint shown live on the situation map. Record it to generate an annotated video.</p>
+        <div class="replay">
+          <canvas id="replay-canvas" width="960" height="540" role="img" aria-label="Annotated UAV frame showing detection boxes"></canvas>
+          <div class="replay-controls">
+            <button type="button" class="btn btn-primary" id="replay-play" aria-pressed="false">Play</button>
+            <label for="replay-slider">Frame</label>
+            <input type="range" id="replay-slider" min="0" max="0" value="0" step="1">
+            <output id="replay-info" for="replay-slider">—</output>
+            <button type="button" class="btn btn-secondary" id="replay-record">Record annotated video</button>
+            <a id="replay-download" class="btn btn-link" hidden download="annotated-mission.webm">Download annotated video</a>
+          </div>
+        </div>
+      </div>
+
+      <div role="tabpanel" id="panel-video" aria-labelledby="tab-video" tabindex="0" hidden>
+        <p class="hint">Runs an object detector (COCO-SSD, TensorFlow.js) on the device — the same edge pattern as onboard UAV analytics. The video never leaves your browser. Enter the camera pose to georeference what it finds.</p>
+        <form id="video-form" class="video-form" novalidate>
+          <div class="field">
+            <label for="video-file">UAV video file</label>
+            <input type="file" id="video-file" accept="video/*" required>
+          </div>
+          <fieldset class="pose">
+            <legend>Camera pose (for georeferencing)</legend>
+            <div class="field field-wide">
+              <label for="navic-file">NavIC NMEA log (optional, $GIGGA)</label>
+              <input type="file" id="navic-file" accept=".nmea,.txt,.log,text/plain" aria-describedby="navic-help">
+              <span id="navic-help" class="hint">If given, each frame's position comes from the NavIC log (aligned to the first fix) and latitude / longitude below are ignored. GPS ($GP) sentences are rejected.</span>
+            </div>
+            <div class="field"><label for="pose-lat">Latitude</label><input id="pose-lat" type="number" step="any" min="-90" max="90" value="12.9791" required></div>
+            <div class="field"><label for="pose-lon">Longitude</label><input id="pose-lon" type="number" step="any" min="-180" max="180" value="80.2209" required></div>
+            <div class="field"><label for="pose-agl">Height above ground (m)</label><input id="pose-agl" type="number" step="any" min="5" max="1000" value="60" required></div>
+            <div class="field"><label for="pose-yaw">Heading (° from north)</label><input id="pose-yaw" type="number" step="any" min="0" max="360" value="0" required></div>
+            <div class="field"><label for="pose-pitch">Gimbal pitch (°, −90 = down)</label><input id="pose-pitch" type="number" step="any" min="-90" max="0" value="-90" required></div>
+            <div class="field"><label for="pose-hfov">Horizontal field of view (°)</label><input id="pose-hfov" type="number" step="any" min="10" max="150" value="70" required></div>
+          </fieldset>
+          <div class="toolbar">
+            <button type="submit" class="btn btn-primary" id="video-run">Detect objects</button>
+            <button type="button" class="btn btn-secondary" id="video-georef" disabled>Georeference &amp; assess</button>
+            <a id="video-download" class="btn btn-link" hidden download="annotated-video.webm">Download annotated video</a>
+          </div>
+          <p id="video-error" class="error" role="alert"></p>
+        </form>
+        <div class="video-stage">
+          <video id="video-src" muted playsinline class="visually-hidden-media" aria-hidden="true"></video>
+          <canvas id="video-canvas" width="960" height="540" role="img" aria-label="Annotated video output"></canvas>
+          <p id="video-progress" class="hint" aria-live="polite"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>UAV positioning by NavIC (ISRO) only. Map: © OpenStreetMap contributors (ODbL), rendered with open-source Leaflet. Aligned with ISRO’s Disaster Management Support Programme. Demo data is synthetic.</p>
+  </footer>
+</body>
+</html>

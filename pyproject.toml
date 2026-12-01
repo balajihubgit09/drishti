@@ -1,0 +1,37 @@
+[project]
+name = "drishti"
+version = "1.0.0"
+description = "Agentic AI-powered disaster assessment and response from satellite and UAV data"
+requires-python = ">=3.12"
+# Mirrors requirements.txt so hosts that install from pyproject (e.g. Vercel) get the same pins.
+dependencies = [
+    "fastapi==0.115.14",
+    "pydantic==2.13.5",
+    "uvicorn==0.54.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning:starlette.*"]
+
+[tool.coverage.run]
+source = ["app"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "C4", "RUF", "PL"]
+ignore = ["E501", "PLR2004", "PLR0913", "PLR0912", "PLR0915", "PLR0914", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "PLC0415", "S105", "S106"]
+# Seeded PRNG is intentional: deterministic synthetic data, not security.
+"app/simulation.py" = ["S311"]
+"app/context.py" = ["S311"]

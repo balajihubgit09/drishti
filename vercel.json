@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastapi",
+  "regions": ["bom1"],
+  "functions": {
+    "app/main.py": {
+      "includeFiles": "static/**",
+      "maxDuration": 30
+    }
+  }
+}
