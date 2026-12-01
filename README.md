@@ -92,6 +92,18 @@ pytest --cov=app
 ruff check . && ruff format --check .
 ```
 
+## Deploy to Vercel
+
+Live at **https://drishti-two-ochre.vercel.app**. The Vercel project is connected to this GitHub repository: every push to `main` deploys to production, and pushes to other branches get preview URLs.
+
+`vercel.json` sets the FastAPI framework, runs the function in Mumbai (`bom1`) and bundles `static/` so the dashboard is served by the app. To deploy manually instead:
+
+```bash
+npx vercel deploy --prod
+```
+
+For the optional Gemini report, add `GEMINI_API_KEY` under Project → Settings → Environment Variables.
+
 ## Deploy to Google Cloud Run
 
 ```bash
